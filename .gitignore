@@ -1,0 +1,17 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+/src/fic
+*.o
+__pycache__/
+*.pyc
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.mp4
+!/demo/fic_demo.mp4
+baseline.tsv
+.fic.lock

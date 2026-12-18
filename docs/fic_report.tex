@@ -1,0 +1,191 @@
+% !TEX program = xelatex
+% 교수 공지의 최종 보고서 템플릿을 사용했습니다.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}         % 한글 (목차, 그림, 표 이름도 한글로 나옵니다)
+% 한글 글꼴: Noto CJK 글꼴이 있으면 쓰고, 없으면 kotex 기본 글꼴(은글꼴)을 씁니다.
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}              % 그림
+\usepackage{booktabs}              % 표의 가로줄
+\usepackage{tabularx}              % 폭을 맞추는 표
+\usepackage{xcolor}
+\usepackage{fvextra}              
+\usepackage[hidelinks]{hyperref}   % 목차와 링크
+
+% 코드 블록 설정 \begin{Verbatim} ... \end{Verbatim}
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+
+\setcounter{tocdepth}{1}           % 목차에는 장 제목만 보입니다
+
+\usepackage{float}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\emergencystretch}{2em}
+\hypersetup{pdftitle={fic 시스템프로그래밍 텀프로젝트 최종 보고서},pdfauthor={fic}}
+\title{시스템프로그래밍 텀프로젝트 최종 보고서\\[6pt]\large fic | 체크섬 기반 파일 무결성 검사 및 변경 탐지 도구}
+\author{프로젝트 식별명 \texttt{fic}}
+\date{2026년 12월}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\section{개요}
+\subsection{주제와 목적}
+게임이 실행되지 않아 런처의 파일 무결성 검사를 실행했고, 검사 후 게임이 다시 작동한 경험에서 시작했다. 게임 런처가 다시 받아야 할 파일을 어떻게 가려내는지 궁금해져, 폴더를 기준 시점과 비교하는 Linux 명령줄 도구 \texttt{fic}를 구현했다. 학생이 과제 자료를 백업한 뒤 파일을 여러 번 편집했을 때, 제출 직전 바뀐 경로만 확인하고 어떤 파일을 다시 복사할지 판단하는 데 쓸 수 있다.
+
+\subsection{주요 기능}
+\begin{itemize}
+  \item \texttt{init}은 대상 디렉토리를 재귀 순회해 일반 파일의 상대 경로, 크기, 수정 시각, CRC32를 \texttt{baseline.tsv}에 기록한다.
+  \item \texttt{check}는 기준과 현재 목록을 비교해 추가, 삭제, 변경 경로를 표시하고, 동일한 결과를 \texttt{report.log}에 저장한다.
+  \item 자식 스캐너가 파이프로 결과를 전달하고, 부모가 잠금과 저장을 담당한다. 읽기 오류와 확정 전 SIGINT에서는 마지막 완료 결과를 보존한다.
+\end{itemize}
+
+\subsection{실행 환경}
+\begin{tabularx}{\linewidth}{l Y}
+\toprule
+항목 & 내용 \\
+\midrule
+검증 환경 & Alpine Linux 3.24.4, Linux 커널 6.18.60, aarch64, 일반 사용자 \\
+언어와 도구 & C11, GCC 15.2.0, make. 시연과 자동 테스트에 Python 3.14.11 사용 \\
+라이브러리 & C 표준 라이브러리와 POSIX/Linux 시스템 인터페이스 \\
+저장 매체 & 대상 디렉토리 외부의 상태 디렉토리에 기준 TSV와 최신 로그 저장 \\
+\bottomrule
+\end{tabularx}
+
+\section{요구사항과 사용자 시나리오}
+\subsection{요구사항}
+\begin{tabularx}{\linewidth}{l Y >{\raggedright\arraybackslash}p{35mm}}
+\toprule
+ID & 요구사항 & 관련 기능 \\
+\midrule
+REQ-01 & 파일 기준을 생성하며 같은 상태 디렉토리의 기존 기준을 보존한다. & FEAT-01, FEAT-05 \\
+REQ-02 & 일반 파일을 재귀 검색하고 바이트를 최대 64 KiB씩 읽으며 CRC32를 누적한다. & FEAT-02 \\
+REQ-03 & 상대 경로와 크기, 수정 시각, CRC32를 비교하여 추가·삭제·변경을 분류한다. & FEAT-04 \\
+REQ-04 & 완료 결과와 유형별 건수를 화면과 최신 로그에 기록한다. & FEAT-06 \\
+REQ-05 & 자식 스캔 레코드와 종료 상태를 확인한다. 인자, 기준, 스캔 오류 시 코드 2를 반환한다. & FEAT-01, FEAT-02, FEAT-03 \\
+REQ-06 & 확정 전 SIGINT에서 자식을 회수하고 임시 자료를 정리하며 기존 파일을 보존한다. & FEAT-03, FEAT-05, FEAT-06 \\
+REQ-07 & 같은 상태 경로의 동시 실행을 잠금으로 제어한다. & FEAT-07 \\
+\bottomrule
+\end{tabularx}
+
+\clearpage
+\subsection{사용자 시나리오}
+\paragraph{SC-01. 제출 직전 백업 갱신} 학생은 백업 직후 \texttt{init}을 실행한다. 이후 파일을 추가·이동·수정한 뒤 제출 전에 \texttt{check}를 실행한다. \texttt{ADDED}와 \texttt{MODIFIED} 경로는 새로 복사할 후보이며, \texttt{DELETED} 경로는 이동이나 삭제가 의도대로였는지 확인한다.
+
+\paragraph{SC-02. 읽기 권한 오류} 학생이 검사 중 열 수 없는 파일을 발견한다. 프로그램은 경로와 원인을 표시하고 코드 2로 종료한다. 학생은 권한을 복구한 후 검사를 다시 실행한다. 기존 로그는 마지막 완료 검사 결과로 유지된다.
+
+\paragraph{SC-03. 검사 중단} 파일을 읽는 중 학생이 Ctrl+C를 누른다. 확정 전이면 부모가 자식을 정리하고 코드 130을 반환한다. 학생은 마지막 로그를 확인하거나 검사를 다시 시작할 수 있다.
+
+\paragraph{SC-04. 동일 상태 경로로 두 번 실행} 첫 검사 도중 같은 상태 경로로 두 번째 검사를 시작하면 두 번째 요청은 \texttt{busy} 오류와 코드 2로 끝난다. 첫 실행이 잠금을 놓은 후 다시 검사할 수 있다.
+
+\clearpage
+\subsection{같은 경로의 파일 정보와 체크섬 비교}
+두 목록을 검사 루트 기준의 상대 경로로 정렬한다. 예를 들어 기준의 \texttt{sub/edit.txt}는 현재의 같은 상대 경로와 짝짓는다. 현재에만 있으면 \texttt{ADDED}, 기준에만 있으면 \texttt{DELETED}다. 양쪽에 있으면 \texttt{report.c}의 \texttt{different()}가 크기(바이트), 수정 시각(\texttt{mtime}의 초와 나노초), CRC32를 비교한다. 하나라도 다르면 \texttt{MODIFIED}, 모두 같으면 변경 목록에서 생략한다. 내용이 같아도 수정 시각이 다르면 이 규칙에 따라 변경으로 표시한다.
+
+\paragraph{CRC32를 선택한 이유} 크기와 수정 시각이 같아도 파일의 바이트는 바뀔 수 있다. CRC32는 비트열에 대한 다항식 나눗셈의 나머지를 이용해 32비트 검사값을 만든다. 백업 자료의 우발적인 내용 변경을 찾는 데 사용하며, 기준에는 원본 파일 대신 파일당 16진수 8자리의 검사값을 남긴다. \texttt{scan.c}의 \texttt{checksum\_file()}은 파일을 최대 64 KiB씩 읽어 이전 블록의 CRC 상태를 이어서 갱신한다. 테이블은 반사 다항식 \texttt{0xedb88320}으로 만든 256개 항목이다. 초기값과 마지막 XOR 값은 각각 \texttt{0xffffffff}다. 파일 전체에 대한 읽기는 필요하며, 읽기 버퍼 크기는 일정하다.\footnote{\href{https://www.rfc-editor.org/rfc/rfc1952.html\#section-8}{RFC 1952 부록 8, CRC 계산 예제}}
+
+\paragraph{검증} 재현 스크립트에서 \texttt{abc}를 \texttt{xyz}로 덮어쓰고 \texttt{os.utime}으로 수정 시각을 나노초까지 복원했다. CRC32만 달라져 \texttt{MODIFIED}가 출력됐다. TEST-01은 \texttt{123456789}의 CRC32가 \texttt{cbf43926}인지, TEST-02는 같은 크기와 수정 시각에서 바이트 변경을 검출하는지 확인한다.
+
+\begin{center}
+\begin{tabularx}{.90\linewidth}{l Y Y}
+\toprule
+비교 항목 & 기준 & 검사 시점 \\
+\midrule
+상대 경로 & \texttt{sub/edit.txt} & \texttt{sub/edit.txt} \\
+파일 크기 & 3바이트 & 3바이트 \\
+수정 시각 & 백업 시점 값 & 기준과 같게 복원 \\
+CRC32 & \texttt{352441c2} (\texttt{abc}) & \texttt{eb8eba67} (\texttt{xyz}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+CRC32는 서로 다른 파일에서 같은 값이 나올 수 있다. 같은 경로에서 크기와 수정 시각도 같고 CRC32까지 충돌하면 변경이 검출되지 않을 수 있다. 기준 파일의 신뢰성과 악의적인 변조를 확인해야 하는 환경에서는 암호학적 해시 또는 서명 검증을 고려한다.
+
+
+\clearpage
+\subsection{UML 다이어그램}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.88\linewidth]{figures/usecase.png}
+  \caption{파일 관리자가 기준을 생성하고 변경을 검사하는 유스케이스}
+  \label{fig:usecase}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.94\linewidth]{figures/sequence.png}
+  \caption{부모 CLI, 상태 디렉토리, 자식 스캐너, 파일시스템의 변경 검사 순서}
+  \label{fig:sequence}
+\end{figure}
+
+부모는 잠금 획득과 기준 검증을 통과한 뒤에만 자식을 실행한다. 파이프 레코드 검증, EOF, 자식 정상 종료가 모두 확인되면 현재와 기준 목록을 비교한다. 결과를 같은 디렉토리의 임시 파일에 쓰고 \texttt{fsync} 후 \texttt{rename}하는 시점에 최신 로그를 확정한다. 실패나 확정 전 중단에서는 이전 파일을 보존한다. 두 프로세스는 사용하지 않는 파이프 끝을 닫고, 부모가 자식을 \texttt{waitpid}로 회수한다.
+
+\clearpage
+\section{테스트 결과}
+\subsection{명세서의 테스트}
+2026년 12월 14일 Linux 일반 계정에서 제출 소스와 동일한 파일을 빌드했다. \texttt{sh demo.sh}의 재현 절차와 \texttt{make test}의 통합 테스트 11개가 통과했다. 다음은 명세서 Test 시트의 실제 실행 결과다.
+
+\par\smallskip\noindent{\small
+\begin{tabularx}{\linewidth}{l Y Y l}
+\toprule
+ID & 기대 결과 & 실제 결과 & 판정 \\
+\midrule
+TEST-01 & 하위 파일 1건, CRC32 \texttt{cbf43926}, 변경 0건, 코드 0 & 기준 1건, 예상 CRC32, 코드 0, 화면과 로그 일치 & 통과 \\
+TEST-02 & 동일 크기·시각에서 변경 감지. 추가·삭제·변경 각 1건, 코드 1 & \texttt{MODIFIED} 감지, 유형별 1건, 코드 1, 기준 보존 & 통과 \\
+TEST-03 & 읽기 실패와 경로를 표시하고 코드 2, 기준·로그 보존 & 권한 오류와 경로 표시, 코드 2, 두 파일 내용 유지 & 통과 \\
+TEST-04 & 확정 전 SIGINT에서 코드 130, 자식·임시 파일 정리, 재실행 가능 & \texttt{CANCELLED}, 코드 130, 기존 기준·로그 유지, 재실행 성공 & 통과 \\
+TEST-05 & 두 번째 검사는 즉시 잠금 오류, 첫 검사 종료 후 재시도 성공 & \texttt{busy}, 코드 2, 첫 검사 종료 후 검사 성공 & 통과 \\
+TEST-06 & 기준 부재와 루트 불일치 시 각각 코드 2, 로그 미생성 & 두 오류 모두 코드 2, 로그 미생성 & 통과 \\
+TEST-07 & 두 번째 기준 생성 거부, 기존 기준 유지 & 코드 2, 이전 기준과 동일 & 통과 \\
+TEST-08 & 링크와 FIFO 제외, 변화 0건, 코드 0 & 심볼릭 링크와 FIFO를 건너뛰고 검사 완료, 코드 0 & 통과 \\
+\bottomrule
+\end{tabularx}
+}
+
+\subsection{시연 네 가지 상황}
+\begin{description}
+ \item[정상 실행과 결과 검증] 두 파일의 기준을 생성하고 변경 0건을 확인했다. 하나는 이동하고 하나는 추가했다. 내용만 바꾼 파일을 포함해 세 건을 찾았고, 화면과 로그를 \texttt{cmp}로 대조했다.
+ \item[동시 요청] 첫 검사 자식이 실행 중일 때 같은 상태 경로로 두 번째 검사를 요청했다. 두 번째 검사는 \texttt{busy}와 코드 2로 끝났으며, 첫 검사가 끝난 뒤 재검사에 성공했다.
+ \item[잘못된 입력] 상태 경로를 생략하면 사용법을 출력하고 코드 2를 반환한다. 별도 읽기 권한 오류 검사에서도 코드 2를 확인하고 기존 기준과 로그를 대조했다.
+ \item[실행 중 중단] 정상 기준과 로그를 만든 뒤 검사 부모에게 SIGINT를 전달했다. 코드 130, 자식 회수, 기존 기준과 로그의 보존, 이후 재실행을 확인했다.
+\end{description}
+
+\clearpage
+\begin{figure}[H]
+  \centering
+  \begin{tabular}{@{}cc@{}}
+    \includegraphics[width=.46\linewidth]{figures/changes.png} &
+    \includegraphics[width=.46\linewidth]{figures/busy.png} \\
+    정상 변경 검사 & 동일 상태 경로의 동시 요청 \\[4pt]
+    \includegraphics[width=.46\linewidth]{figures/badargs.png} &
+    \includegraphics[width=.46\linewidth]{figures/cancel.png} \\
+    잘못된 입력 & 확정 전 SIGINT
+  \end{tabular}
+  \caption{Linux 시연 영상의 터미널 화면}
+\end{figure}
+
+\section{결론}
+검사 결과를 상대 경로별로 표시해 이용자가 백업에 반영할 파일을 고를 수 있게 했다. 크기와 수정 시각이 동일한 파일에서도 CRC32의 차이로 내용을 변경한 사례를 찾았다. 자식 스캔, 파이프 전송, 잠금, 확정 전 정리의 동작도 검증했다.
+
+CRC32는 서로 다른 내용에 같은 값이 나올 수 있다. 의도적인 변조를 대비하는 환경에서는 신뢰할 수 있는 기준과 SHA-256 또는 서명 검증을 함께 고려할 수 있다. 현재 방식은 일반 파일 전체를 읽으므로 대용량 폴더의 실행 시간은 입력 바이트 수와 파일시스템 성능에 좌우된다. 비교 동안 대상 트리의 편집을 멈춰야 한다. 변경된 파일을 찾은 뒤 복사와 복구 여부는 사용자가 결정한다. 추후에는 사용자 확인을 거쳐 신뢰할 수 있는 백업에서 선택한 파일을 복사하는 기능을 확장할 수 있다.
+
+\appendix
+\section{저장소와 시연 영상}
+\begin{itemize}
+  \item GitHub 저장소 \url{https://github.com/WoonPang/System_Programming}
+  \item \href{https://github.com/WoonPang/System_Programming/blob/main/demo/fic_demo.mp4}{GitHub 저장소의 Linux 시연 영상} (\texttt{demo/fic\_demo.mp4})
+\end{itemize}
+\end{document}
