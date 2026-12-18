@@ -118,7 +118,10 @@ xelatex -halt-on-error fic_report.tex
 
 ## 시연 영상
 
-GitHub 저장소의 `demo/`에 Linux 시연 영상이 있다. 정상 검사와 변경 감지, 잘못된 입력과 읽기 권한 오류, 동시 요청 및 SIGINT 중단을 확인할 수 있다. [시연 영상 열기 (MP4, 54초)](demo/fic_demo.mp4)
+Linux 시연 영상은 54초이며, 정상 검사와 변경 감지, 잘못된 입력과 읽기 권한 오류, 동시 요청 및 SIGINT 중단을 확인할 수 있다.
+
+- [Google Drive에서 시연 영상 보기](https://drive.google.com/file/d/1JJbvLFCV36tjoDQdEGEVHsp5bApRbbqy/view?usp=sharing)
+- [GitHub 저장소의 원본 MP4](demo/fic_demo.mp4)
 
 ## 참고
 
